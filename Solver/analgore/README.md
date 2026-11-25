@@ -2,7 +2,7 @@
 
 Solver N-Queens dengan algoritma **Backtracking + Bitwise Pruning** untuk 4 kasus berbeda. Setiap kasus memiliki beberapa versi (`v1`, `v2`, dst.) untuk membandingkan performa versi baseline dengan optimasi lanjutan. Semua solver dikompilasi ke WebAssembly dan dijalankan di dalam tester.
 
-Versi default di UI (`Tester/Configuration/budget.ts`): `normal/normal-v3`, `preplaced/preplaced-v2`, `holes/holes-v2`, `walled/walled-v4`.
+Versi default di UI (`Tester/Configuration/budget.ts`): `normal/normal-v3`, `preplaced/preplaced-v2`, `holes/holes-v3`, `walled/walled-v4`.
 
 ---
 
@@ -12,7 +12,7 @@ Versi default di UI (`Tester/Configuration/budget.ts`): `normal/normal-v3`, `pre
 |-------|---------------|----|----|----|
 | **Normal** | `normal/normal-v1.cpp`<br>Bitwise backtracking + debug snapshots | `normal/normal-v2.cpp`<br>Simetri $D_4$ + `uint64_t` | `normal/normal-v3.cpp` **(default)**<br>`uint32_t` + stack-only + skip corner dedup | — |
 | **Pre-placed** | `preplaced/preplaced-v1.cpp`<br>Row-by-row + `pCols` + debug snapshots | `preplaced/preplaced-v2.cpp` **(default)**<br>MRV + forward checking + stack-only | — | — |
-| **Holes** | `holes/holes-v1.cpp`<br>Row-by-row + `fMask` + debug snapshots | `holes/holes-v2.cpp` **(default)**<br>MRV + forward checking + stack-only | — | — |
+| **Holes** | `holes/holes-v1.cpp`<br>Row-by-row + `fMask` + debug snapshots | `holes/holes-v2.cpp`<br>MRV + forward checking + stack-only | `holes/holes-v3.cpp` **(default)**<br>Hybrid $D_4$ filter / 32-bit MRV + unit prop + static staging buffer | — |
 | **Walled** | `walled/walled-v1.cpp`<br>Row subset + raycast `hits()` + `rowMax` | `walled/walled-v2.cpp`<br>Segment ID $O(1)$ + shortest-first + `availRest` | `walled/walled-v3.cpp`<br>Fixed stack array `uint8_t` (minim heap) | `walled/walled-v4.cpp` **(default)**<br>Dynamic MRV + `initGreedy()` + validasi `.W` |
 
 ---
@@ -140,7 +140,7 @@ if (fixed[r] >= 0) {
 
 ---
 
-## Kasus 3 — Holes (`holes-v1` .. `holes-v2`)
+## Kasus 3 — Holes (`holes-v1` .. `holes-v3`)
 
 **Tujuan:** Papan memiliki lubang (`H`). Ratu tidak boleh berdiri di atas lubang. Serangan tetap **menembus** lubang. Temukan semua susunan valid.
 
@@ -166,10 +166,16 @@ Karena serangan menembus lubang, `d1` dan `d2` tetap diperbarui persis seperti k
 
 - **`holes-v1.cpp`**
   - Baseline DFS baris-per-baris dengan `fMask[r]`, validasi batas `n` (`1..12`), ukuran grid, serta karakter hanya `.` atau `H`, ditambah debug snapshots (`place`, `backtrack`, `dead end`).
-- **`holes-v2.cpp` (Default)**
+- **`holes-v2.cpp`**
   - Upgrade ke **MRV (Minimum Remaining Values / Fail-First)** + **forward checking** dengan `rowAllowed[32]` (`uint32_t`) dan diagonal `uint64_t`.
   - Early exit saat preprocessing jika ada baris yang seluruhnya lubang (`!allow`).
   - Memangkas dead end lebih awal karena baris paling sempit (paling banyak lubang / ancaman) dieksplorasi dulu; stack-only (`int cur[32]`).
+- **`holes-v3.cpp` (Default)**
+  - **Hybrid adaptif:**
+    - Papan kosong (`H == 0`) atau lubang jarang (`totalHoles * 8 < n * n` tanpa baris/kolom sangat sempit, `n >= 7`) → gunakan pencarian simetri **$D_4$ dengan 5-row leaf unroll + column-cover forward checking** (`(safe4 | a3 | a2 | a1 | a0) != rem`), tabel 8-bit `g_ok[r][c]` untuk filter lubang sekaligus 8 orientasi di leaf (`emitD4Leaf` untied fast path + `emitAll8` simultan).
+    - Lubang sedang/padat, baris/kolom sempit, atau papan lubang simetris → gunakan **32-bit MRV** (`uint32_t` penuh untuk diagonal tanpa shift 64-bit) + **unit propagation iteratif** (forced row `cnt == 1` & hidden-single column `seen1 & ~seen2`) + **count-2 column branching** (`seen2 & ~seen3` saat `bestCnt > 2`) + **4-row leaf unroll** + **deteksi simetri horizontal/vertikal otomatis** (`hSym`/`vSym` → 2× pruning) + auto-transpose jika kolom lebih sempit dari baris.
+  - **Optimasi memori heap:** hasil ditampung dulu di flat static staging buffer (`uint8_t g_buf[14200 * 12]`), lalu `sols.reserve(g_solCount)` tepat sesuai jumlah solusi — menghilangkan alokasi di dalam hot loop DFS, reallocation doubling, dan fragmentasi heap.
+  - Validasi ketat `n` (`1..12`), karakter `.H`, serta cek cepat kolom penuh lubang (`colUnion != mask`).
 
 ---
 
@@ -225,7 +231,7 @@ if (!usedCol[cell.colId] && !usedD1[cell.d1Id] && !usedD2[cell.d2Id]) {
 |-------|-------------|--------------|-------------|
 | Normal | `normal/normal-v3.cpp` | Simetri $D_4$ + `uint32_t` bitmask + stack-only | `vector<vector<int>>` |
 | Pre-placed | `preplaced/preplaced-v2.cpp` | Bitmask + MRV + forward checking + stack-only | `vector<vector<int>>` |
-| Holes | `holes/holes-v2.cpp` | `rowAllowed` bitmask + MRV + forward checking | `vector<vector<int>>` |
+| Holes | `holes/holes-v3.cpp` | Hybrid $D_4$ filter / 32-bit MRV + unit prop + static staging buffer | `vector<vector<int>>` |
 | Walled | `walled/walled-v4.cpp` | Segment ID $O(1)$ + dynamic MRV + greedy bound | `vector<vector<pair<int,int>>>` |
 
 Kasus 1–3 mengembalikan **satu kolom per baris** (`solution[r]` = kolom ratu di baris `r`). Kasus 4 mengembalikan **daftar posisi `(row, col)`** karena satu baris bisa kosong atau berisi lebih dari satu ratu.
