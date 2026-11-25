@@ -1,4 +1,4 @@
-// Solver/backtracking/normal.cpp
+// Solver/analgore/normal/normal-v3.cpp
 #include "nqueens.h"
 #include <cstdint>
 #include <string>

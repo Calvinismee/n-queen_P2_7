@@ -1,4 +1,4 @@
-// Solver/analgore/walled.cpp
+// Solver/analgore/walled/walled-v1.cpp
 #include "nqueens.h"
 #include <vector>
 #include <string>

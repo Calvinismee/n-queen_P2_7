@@ -1,6 +1,19 @@
 # N-Queens Backtracking Solver
 
-Solver N-Queens dengan algoritma **Backtracking + Bitwise Pruning** untuk 4 kasus berbeda. Semua solver dikompilasi ke WebAssembly dan dijalankan di dalam tester.
+Solver N-Queens dengan algoritma **Backtracking + Bitwise Pruning** untuk 4 kasus berbeda. Setiap kasus memiliki beberapa versi (`v1`, `v2`, dst.) untuk membandingkan performa versi baseline dengan optimasi lanjutan. Semua solver dikompilasi ke WebAssembly dan dijalankan di dalam tester.
+
+Versi default di UI (`Tester/Configuration/budget.ts`): `normal/normal-v3`, `preplaced/preplaced-v2`, `holes/holes-v2`, `walled/walled-v4`.
+
+---
+
+## Ringkasan Versioning
+
+| Kasus | v1 (Baseline) | v2 | v3 | v4 |
+|-------|---------------|----|----|----|
+| **Normal** | `normal/normal-v1.cpp`<br>Bitwise backtracking + debug snapshots | `normal/normal-v2.cpp`<br>Simetri $D_4$ + `uint64_t` | `normal/normal-v3.cpp` **(default)**<br>`uint32_t` + stack-only + skip corner dedup | — |
+| **Pre-placed** | `preplaced/preplaced-v1.cpp`<br>Row-by-row + `pCols` + debug snapshots | `preplaced/preplaced-v2.cpp` **(default)**<br>MRV + forward checking + stack-only | — | — |
+| **Holes** | `holes/holes-v1.cpp`<br>Row-by-row + `fMask` + debug snapshots | `holes/holes-v2.cpp` **(default)**<br>MRV + forward checking + stack-only | — | — |
+| **Walled** | `walled/walled-v1.cpp`<br>Row subset + raycast `hits()` + `rowMax` | `walled/walled-v2.cpp`<br>Segment ID $O(1)$ + shortest-first + `availRest` | `walled/walled-v3.cpp`<br>Fixed stack array `uint8_t` (minim heap) | `walled/walled-v4.cpp` **(default)**<br>Dynamic MRV + `initGreedy()` + validasi `.W` |
 
 ---
 
@@ -8,7 +21,7 @@ Solver N-Queens dengan algoritma **Backtracking + Bitwise Pruning** untuk 4 kasu
 
 Backtracking adalah teknik pencarian solusi yang menjelajahi semua kemungkinan secara rekursif, lalu **memangkas cabang (pruning)** begitu ditemukan pelanggaran constraint — tanpa perlu meneruskan pencarian ke bawah cabang tersebut.
 
-Pada N-Queens, pencarian dilakukan **baris per baris** (baris 0 sampai N-1). Setiap baris ditempatkan tepat satu ratu pada kolom yang aman. Jika di baris tertentu tidak ada kolom yang aman, algoritma mundur (*backtrack*) ke baris sebelumnya dan mencoba kolom lain.
+Pada N-Queens versi baseline (`v1`), pencarian dilakukan **baris per baris** (baris 0 sampai N-1). Setiap baris ditempatkan tepat satu ratu pada kolom yang aman. Jika di baris tertentu tidak ada kolom yang aman, algoritma mundur (*backtrack*) ke baris sebelumnya dan mencoba kolom lain.
 
 ### Representasi Bitmask
 
@@ -30,13 +43,13 @@ Setiap bit yang menyala di `safe` adalah kolom valid. Bit paling kanan diambil d
 
 ---
 
-## Kasus 1 — Normal (`normal.cpp`)
+## Kasus 1 — Normal (`normal-v1` .. `normal-v3`)
 
 **Tujuan:** Tempatkan N ratu di papan N×N kosong. Kembalikan semua susunan valid.
 
 **Aturan:** Tidak ada dua ratu yang boleh berbagi baris, kolom, atau diagonal.
 
-### Algoritma
+### Algoritma Baseline (`normal-v1.cpp`)
 
 ```
 dfs(baris r):
@@ -48,8 +61,6 @@ dfs(baris r):
         rekursi ke baris r+1
         (otomatis backtrack saat rekursi selesai)
 ```
-
-### Snippet Kunci
 
 ```cpp
 void dfs(int r, int n, int cols, int d1, int d2, ...) {
@@ -71,32 +82,36 @@ void dfs(int r, int n, int cols, int d1, int d2, ...) {
 
 Pembaruan `d1 << 1` dan `d2 >> 1` adalah kunci — ancaman diagonal "bergeser" satu posisi setiap turun satu baris, sehingga proyeksi diagonal tetap akurat tanpa perlu iterasi sel.
 
+### Changelog Versi Normal
+
+- **`normal-v1.cpp`**
+  - Baseline DFS baris-per-baris dengan bitmask `cols`, `d1`, `d2`.
+  - Validasi batas `n` (`1..12`), reset `cur[r] = -1` saat backtrack, dan snapshot tiap langkah (`place`, `backtrack`, `dead end`).
+- **`normal-v2.cpp`**
+  - **Simetri papan ($D_4$):** setiap solusi valid menghasilkan hingga 8 solusi lewat 4 rotasi (0°, 90°, 180°, 270°) × 2 flip horizontal (`emitOrbit`).
+  - Ruang pencarian dipecah jadi 2 cabang: pojok (`dfsCorner`, ratu di `(0, 0)`) dan tepi atas (`dfsSide`, `c0` dari `1` sampai `(n-2)/2` dengan `sideMask` & `botMask` + filter kanonik `orb[i] < orb[0]`).
+  - Ganti tipe bitmask dari signed `int` → unsigned `uint64_t` agar aman dari perilaku bit-shift bertanda.
+  - Snapshot hanya dipanggil saat solusi ditemukan.
+- **`normal-v3.cpp` (Default)**
+  - Optimasi memori dan kecepatan dari `v2`: ganti `uint64_t` → `uint32_t` (`n <= 31`).
+  - Hilangkan alokasi heap `std::vector` sementara di `emitOrbit` → ganti fixed stack array `int cur[32]` dan `int orb[8][32]`.
+  - Lewati pengecekan duplikat orbit pada cabang corner (untuk $n \ge 2$, solusi dengan ratu di pojok selalu punya 8 orientasi berbeda).
+
 ---
 
-## Kasus 2 — Pre-placed (`preplaced.cpp`)
+## Kasus 2 — Pre-placed (`preplaced-v1` .. `preplaced-v2`)
 
 **Tujuan:** N ratu ditempatkan, sebagian sudah terkunci di posisi tertentu. Temukan semua susunan valid yang mempertahankan ratu terkunci tersebut.
 
 **Aturan:** Sama seperti Normal, ditambah ratu terkunci wajib ada di posisi aslinya.
 
-### Algoritma
+### Algoritma Baseline (`preplaced-v1.cpp`)
 
 Sebelum DFS, dilakukan **validasi awal**:
-- Tidak boleh ada dua ratu terkunci di baris atau kolom yang sama.
-- Tidak boleh ada dua ratu terkunci yang saling menyerang diagonal.
+- Semua koordinat berada dalam batas `[0, n-1]`.
+- Tidak boleh ada dua ratu terkunci di baris, kolom, atau diagonal yang sama.
 
 Saat DFS, tiap baris punya dua cabang:
-
-```
-jika baris r punya ratu terkunci:
-    cek apakah posisinya terancam oleh ratu di atas
-    jika aman → tempatkan langsung, lanjut ke r+1
-    jika terancam → pangkas (prune)
-jika baris r bebas:
-    kolom yang boleh dipilih = aman & bukan kolom ratu terkunci mana pun
-```
-
-### Snippet Kunci
 
 ```cpp
 if (fixed[r] >= 0) {
@@ -113,45 +128,52 @@ if (fixed[r] >= 0) {
 
 `pCols` memastikan baris bebas tidak "mencuri" kolom yang sudah dipesan ratu terkunci di baris lain.
 
+### Changelog Versi Pre-placed
+
+- **`preplaced-v1.cpp`**
+  - Baseline DFS baris-per-baris dengan validasi awal, `pCols` mask, inisialisasi `cur = fixed` agar ratu terkunci tetap terlihat saat backtrack, dan debug snapshots (`locked row`, `locked queen conflict`, `place`, `backtrack`, `dead end`).
+- **`preplaced-v2.cpp` (Default)**
+  - Ganti urutan baris tetap dengan **MRV (Minimum Remaining Values / Fail-First)** + **forward checking** (`dfsMRV`).
+  - Baris tersisa dilacak lewat bitmask `remRows` (`uint32_t`), diagonal lewat `uint64_t` (`d1` index `n-1-r+c`, `d2` index `r+c`).
+  - Tiap langkah menghitung jumlah kolom aman (`__builtin_popcount`) semua baris tersisa: langsung prune jika ada baris bernilai `0`, pilih baris dengan pilihan paling sedikit, dan langsung break jika ketemu `1`.
+  - State disimpan di stack (`int cur[32]`), tanpa alokasi heap di dalam rekursi.
+
 ---
 
-## Kasus 3 — Holes (`holes.cpp`)
+## Kasus 3 — Holes (`holes-v1` .. `holes-v2`)
 
 **Tujuan:** Papan memiliki lubang (`H`). Ratu tidak boleh berdiri di atas lubang. Serangan tetap **menembus** lubang. Temukan semua susunan valid.
 
 **Aturan:** Sama seperti Normal, ditambah larangan penempatan di sel berlubang.
 
-### Algoritma
+### Algoritma Baseline (`holes-v1.cpp`)
 
-Perbedaan dari Normal hanya pada **set kolom yang boleh dipilih** di tiap baris. Dibuat `freeMask[r]` — bitmask kolom bebas (non-lubang) untuk tiap baris — saat preprocessing.
-
-```
-preprocessing:
-    freeMask[r] = bitmask semua kolom di baris r yang bukan 'H'
-
-dfs:
-    safe = (~(cols | d1 | d2)) & freeMask[r] & ((1<<n)-1)
-```
-
-Dengan AND `freeMask[r]`, kolom berlubang otomatis tidak muncul di `safe` tanpa logika tambahan.
-
-### Snippet Kunci
+Perbedaan dari Normal hanya pada **set kolom yang boleh dipilih** di tiap baris. Dibuat `fMask[r]` — bitmask kolom bebas (non-lubang) untuk tiap baris — saat preprocessing.
 
 ```cpp
-// Preprocessing: bangun freeMask
+// Preprocessing: bangun fMask
 for (int r = 0; r < n; ++r)
     for (int c = 0; c < n; ++c)
         if (grid[r][c] != 'H') fMask[r] |= (1 << c);
 
-// DFS: satu baris tambah AND dengan freeMask
+// DFS: satu baris tambah AND dengan fMask
 int safe = (~(cols | d1 | d2)) & fMask[r] & ((1 << n) - 1);
 ```
 
 Karena serangan menembus lubang, `d1` dan `d2` tetap diperbarui persis seperti kasus Normal — tidak ada perbedaan logika diagonal.
 
+### Changelog Versi Holes
+
+- **`holes-v1.cpp`**
+  - Baseline DFS baris-per-baris dengan `fMask[r]`, validasi batas `n` (`1..12`), ukuran grid, serta karakter hanya `.` atau `H`, ditambah debug snapshots (`place`, `backtrack`, `dead end`).
+- **`holes-v2.cpp` (Default)**
+  - Upgrade ke **MRV (Minimum Remaining Values / Fail-First)** + **forward checking** dengan `rowAllowed[32]` (`uint32_t`) dan diagonal `uint64_t`.
+  - Early exit saat preprocessing jika ada baris yang seluruhnya lubang (`!allow`).
+  - Memangkas dead end lebih awal karena baris paling sempit (paling banyak lubang / ancaman) dieksplorasi dulu; stack-only (`int cur[32]`).
+
 ---
 
-## Kasus 4 — Walled (`walled.cpp`)
+## Kasus 4 — Walled (`walled-v1` .. `walled-v4`)
 
 **Tujuan:** Papan memiliki tembok (`W`). Tembok **memblokir serangan**. Tujuan bukan N ratu, melainkan **sebanyak mungkin ratu**. Kembalikan semua susunan dengan jumlah ratu terbanyak.
 
@@ -160,82 +182,50 @@ Karena serangan menembus lubang, `d1` dan `d2` tetap diperbarui persis seperti k
 - Serangan berhenti di tembok (tidak menembus).
 - Satu baris bisa punya lebih dari satu ratu jika dipisahkan tembok.
 
-### Algoritma
+### Algoritma Baseline (`walled-v1.cpp`)
 
 Karena satu baris bisa menampung beberapa ratu (tiap segmen bebas antara dua tembok), representasi `cols[r]` tidak lagi cukup. Solusi disimpan sebagai daftar `(row, col)`.
 
-Struktur `Search` bekerja baris per baris dengan tiga komponen:
+Pada `v1`, `Search` bekerja baris per baris:
+1. Hitung `rowMax[r]` (jumlah segmen bebas per baris) sebagai upper bound.
+2. Bangkitkan semua kombinasi penempatan di baris `r` (`gen()`), urutkan dari jumlah ratu terbanyak dulu.
+3. Cek konflik dengan menelusuri garis pandang sel demi sel (`hits()`), berhenti jika menemui `'W'`.
 
-**1. Preprocessing — `rowMax`**
+### Optimasi Utama (`walled-v2` .. `walled-v4`)
 
-Hitung jumlah segmen bebas tiap baris. Ini digunakan sebagai **upper bound** sumbangan ratu per baris.
-
-```cpp
-// hitung jumlah segmen (stretch bebas) per baris
-int segs = 0, c = 0;
-while (c < n) {
-    if (grid[r][c] == 'W') { c++; continue; }
-    segs++;
-    while (c < n && grid[r][c] != 'W') c++;
-}
-rowMax[r] = segs;
-```
-
-**2. Pembangkit opsi baris — `gen()`**
-
-Untuk tiap baris, bangkitkan semua kombinasi penempatan yang mungkin: tiap segmen bebas bisa kosong atau berisi tepat satu ratu.
+Mulai `v2`, papan dipecah di awal menjadi **segmen-segmen independen** yang dipisahkan tembok untuk 4 arah sekaligus: segmen baris, segmen kolom (`colId`), dan dua segmen diagonal (`d1Id`, `d2Id`).
 
 ```cpp
-// untuk tiap segmen: pilih kosong, atau salah satu sel di segmen
-gen(r, c, picked, opts);           // pilih kosong
-for (int i = start; i < c; ++i) { // atau pilih sel i
-    picked.push_back(i);
-    gen(r, c, picked, opts);
-    picked.pop_back();
+// Setiap sel bebas hanya menyimpan ID segmen kolom & 2 diagonalnya
+if (!usedCol[cell.colId] && !usedD1[cell.d1Id] && !usedD2[cell.d2Id]) {
+    // Cek konflik kini O(1), tanpa raycast loop
 }
 ```
 
-**3. DFS + Branch and Bound**
+### Changelog Versi Walled
 
-```cpp
-void dfs(int r, int count) {
-    // bound: maksimum ratu yang masih bisa ditambah dari baris r ke bawah
-    int bound = 0;
-    for (int i = r; i < n; ++i) bound += rowMax[i];
-    if (count + bound < (int)bestN) return;  // pruning
-
-    if (r == n) { /* update best */ return; }
-
-    // coba tiap kombinasi untuk baris r, besar dulu (greedy ordering)
-    std::sort(opts, besar_dulu);
-    for (auto& cols : opts) {
-        if (!compatible(cols)) continue;   // cek serangan dengan ratu yang sudah ada
-        letakkan(cols); dfs(r+1, ...); ambil_balik(cols);
-    }
-}
-```
-
-**Cek serangan (`hits`)** menelusuri sel satu per satu antara dua ratu. Jika ada `'W'` di jalurnya, serangan terblokir.
-
-```cpp
-bool hits(int r1, int c1, int r2, int c2) {
-    // pastikan segaris (baris, kolom, atau diagonal)
-    int dr = sign(r2-r1), dc = sign(c2-c1);
-    for (int r=r1+dr, c=c1+dc; r!=r2||c!=c2; r+=dr, c+=dc)
-        if (grid[r][c] == 'W') return false;  // tembok memblokir
-    return true;
-}
-```
+- **`walled-v1.cpp`**
+  - Baseline baris-per-baris: generate subset horizontal (`gen`), cek serangan via raycast (`hits`), pruning upper bound statis `rowMax`, validasi `.W`, handle edge case papan penuh tembok (1 solusi papan kosong), dan debug snapshots.
+- **`walled-v2.cpp`**
+  - Precompute ID segmen kolom (`colId`) dan diagonal (`d1Id`, `d2Id`) yang terputus tembok → cek konflik turun menjadi $O(1)$ lewat tabel `usedCol`, `usedD1`, `usedD2`.
+  - Pencarian berpindah dari per-baris menjadi **per-segmen horizontal**, diurutkan dari segmen terpendek dulu (static fail-first).
+  - Upper bound branch-and-bound diperketat dengan menghitung `availRest` (jumlah segmen sisa yang masih punya minimal 1 sel aman).
+- **`walled-v3.cpp`**
+  - Hilangkan alokasi heap `std::vector` internal di `WalledSolver`: ubah struct `Cell` ke `uint8_t` dan gunakan fixed stack array berukuran `256` (`n <= 16`) plus array indeks `segOrd[256]` agar jauh lebih cache-friendly.
+- **`walled-v4.cpp` (Default)**
+  - Ganti pengurutan segmen statis menjadi **dynamic MRV**: di tiap node DFS, pilih segmen belum diproses (`!segDone[s]`) dengan jumlah sel aman paling sedikit.
+  - Tambah **greedy MRV warm-start (`initGreedy`)** untuk mendapatkan lower bound `bestCnt` awal sebelum DFS berjalan sehingga pruning langsung agresif sejak awal.
+  - Kembalikan validasi ketat karakter grid `.W` (`find_first_not_of(".W")`).
 
 ---
 
-## Perbandingan Singkat
+## Perbandingan Singkat (Versi Terbaru)
 
-| Kasus | Constraint tambahan | Teknik khusus | Return type |
-|-------|--------------------|--------------------|-------------|
-| Normal | — | Bitwise bitmask | `vector<vector<int>>` |
-| Pre-placed | Ratu terkunci di baris tertentu | Validasi awal + `pCols` mask | `vector<vector<int>>` |
-| Holes | Sel tertentu tidak bisa diisi | `freeMask` per baris | `vector<vector<int>>` |
-| Walled | Tembok blokir serangan; maks ratu | Branch and bound + segment gen | `vector<vector<pair<int,int>>>` |
+| Kasus | File Default | Teknik Utama | Return Type |
+|-------|-------------|--------------|-------------|
+| Normal | `normal/normal-v3.cpp` | Simetri $D_4$ + `uint32_t` bitmask + stack-only | `vector<vector<int>>` |
+| Pre-placed | `preplaced/preplaced-v2.cpp` | Bitmask + MRV + forward checking + stack-only | `vector<vector<int>>` |
+| Holes | `holes/holes-v2.cpp` | `rowAllowed` bitmask + MRV + forward checking | `vector<vector<int>>` |
+| Walled | `walled/walled-v4.cpp` | Segment ID $O(1)$ + dynamic MRV + greedy bound | `vector<vector<pair<int,int>>>` |
 
 Kasus 1–3 mengembalikan **satu kolom per baris** (`solution[r]` = kolom ratu di baris `r`). Kasus 4 mengembalikan **daftar posisi `(row, col)`** karena satu baris bisa kosong atau berisi lebih dari satu ratu.

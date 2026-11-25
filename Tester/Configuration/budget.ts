@@ -7,10 +7,10 @@ import type { ProblemCase } from "../Board/terrain";
  * matter, and is set by `referenceSolvers` in tester.config.json.
  */
 export const DEFAULT_SOLVER: Record<ProblemCase, string> = {
-  normal: "analgore/normal",
-  preplaced: "analgore/preplaced",
-  holes: "analgore/holes",
-  walled: "analgore/walled",
+  normal: "analgore/normal/normal-v3",
+  preplaced: "analgore/preplaced/preplaced-v2",
+  holes: "analgore/holes/holes-v2",
+  walled: "analgore/walled/walled-v4",
 };
 
 /**

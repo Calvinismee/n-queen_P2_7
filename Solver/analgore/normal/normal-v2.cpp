@@ -1,4 +1,4 @@
-// Solver/backtracking/normal.cpp
+// Solver/analgore/normal/normal-v2.cpp
 
 // Intinya adalah ada sebuah pattern kalau bener bener merhatiin
 // Kalau sebuah kasus valid, maka pasti 90°, 180°, 270° nya pasti akan valid juga

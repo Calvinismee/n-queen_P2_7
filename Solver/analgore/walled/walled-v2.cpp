@@ -1,4 +1,4 @@
-// Solver/backtracking/walled.cpp
+// Solver/analgore/walled/walled-v2.cpp
 #include "nqueens.h"
 #include <algorithm>
 #include <cstdint>

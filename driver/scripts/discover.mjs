@@ -1,6 +1,7 @@
-// Finds the solvers: Solver/<category>/<name>.cpp. The category is the folder and the name is the file without .cpp. A .cpp
-// that sits directly in a category folder is one solver, compiled into one module. Anything else (headers, subfolders,
-// files outside a category) is not a solver. Solver/dist is the build output, not a category.
+// Finds the solvers: Solver/<category>/<name>.cpp, including nested subfolders (Solver/<category>/.../<name>.cpp).
+// The category is the folder path under Solver/ and the name is the file without .cpp. Each .cpp inside a folder of
+// Solver/ is compiled into one module. Anything else (headers, files directly under Solver/) is not a solver.
+// Solver/dist is the build output, not a category.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
@@ -29,17 +30,23 @@ export function discoverSolvers(root) {
   const base = path.join(root, "Solver");
   if (!existsSync(base)) return [];
   const solvers = [];
-  for (const category of readdirSync(base).sort(byCode)) {
-    if (NOT_CATEGORIES.has(category) || category.startsWith(".")) continue;
-    const dir = path.join(base, category);
-    if (!statSync(dir).isDirectory()) continue;
-    // By name, not by file name: "a.cpp" sorts after "a-b.cpp" because "." comes after "-", but "a" comes before "a-b".
-    const entries = readdirSync(dir)
-      .filter((e) => e.endsWith(".cpp"))
-      .sort((a, b) => byCode(a.slice(0, -4), b.slice(0, -4)));
+
+  function walk(dir, category) {
+    const entries = readdirSync(dir);
+    const cppFiles = [];
+    const subdirs = [];
     for (const entry of entries) {
+      if (entry.startsWith(".")) continue;
+      const full = path.join(dir, entry);
+      const st = statSync(full);
+      if (st.isDirectory()) subdirs.push(entry);
+      else if (st.isFile() && entry.endsWith(".cpp")) cppFiles.push(entry);
+    }
+
+    // By name, not by file name: "a.cpp" sorts after "a-b.cpp" because "." comes after "-", but "a" comes before "a-b".
+    cppFiles.sort((a, b) => byCode(a.slice(0, -4), b.slice(0, -4)));
+    for (const entry of cppFiles) {
       const source = path.join(dir, entry);
-      if (!statSync(source).isFile()) continue;
       const name = entry.slice(0, -".cpp".length);
       solvers.push({
         id: `${category}/${name}`,
@@ -50,6 +57,18 @@ export function discoverSolvers(root) {
         snapshots: usesSnapshots(readFileSync(source, "utf8")),
       });
     }
+
+    subdirs.sort(byCode);
+    for (const sub of subdirs) {
+      walk(path.join(dir, sub), `${category}/${sub}`);
+    }
+  }
+
+  for (const top of readdirSync(base).sort(byCode)) {
+    if (NOT_CATEGORIES.has(top) || top.startsWith(".")) continue;
+    const dir = path.join(base, top);
+    if (!statSync(dir).isDirectory()) continue;
+    walk(dir, top);
   }
   return solvers;
 }

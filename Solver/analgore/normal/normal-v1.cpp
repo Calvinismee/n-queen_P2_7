@@ -1,4 +1,4 @@
-// Solver/analgore/normal.cpp
+// Solver/analgore/normal/normal-v1.cpp
 #include "nqueens.h"
 #include <vector>
 #include <string>
