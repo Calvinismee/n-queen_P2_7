@@ -10,7 +10,7 @@ export const DEFAULT_SOLVER: Record<ProblemCase, string> = {
   normal: "analgore/normal/normal-v3",
   preplaced: "analgore/preplaced/preplaced-v2",
   holes: "analgore/holes/holes-v3",
-  walled: "analgore/walled/walled-v4",
+  walled: "analgore/walled/walled-v5",
 };
 
 /**
