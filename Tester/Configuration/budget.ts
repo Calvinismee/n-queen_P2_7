@@ -9,8 +9,8 @@ import type { ProblemCase } from "../Board/terrain";
 export const DEFAULT_SOLVER: Record<ProblemCase, string> = {
   normal: "analgore/normal/normal-v3",
   preplaced: "analgore/preplaced/preplaced-v2",
-  holes: "analgore/holes/holes-v2",
-  walled: "analgore/walled/walled-v4",
+  holes: "analgore/holes/holes-v3",
+  walled: "analgore/walled/walled-v5",
 };
 
 /**
