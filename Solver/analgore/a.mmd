@@ -1,0 +1,20 @@
+flowchart TD
+    Root["<b>Bitwise Backtracking (32-Bit / Bitset)</b><br/>(Stack-Local & Flat Staging Buffer)"]
+
+    Root -->|"Normal, Preplaced (P=0, N≥7),<br/>Holes (H=0, N≥7), Walled (W=0, N≥4)"| D4["<b>Pure Dihedral D4 Symmetry</b><br/>(Corner & Side Modes)"]
+    D4 -->|"Holes (H=0),<br/>Preplaced (P=0)"| LU5a["<b>5-Row Leaf Unrolling</b><br/>(+ Column-Cover Check)"]
+    D4 -->|"Normal, Walled (W=0)"| D4Std["<b>Direct Bitwise D4 DFS</b><br/>(Canonical Orbit Emission)"]
+
+    Root -->|"Holes (Sparse, N≥7),<br/>Walled (4 Arah Tak Terpecah)"| FD4["<b>Filtered D4 Symmetry</b><br/>(8-Bit Orientation Mask)"]
+    FD4 -->|"Holes (Sparse)"| LU5b["<b>Live-Mask Early Pruning</b><br/>(+ 5-Row Leaf Unrolling)"]
+    FD4 -->|"Walled (4 Arah Utuh)"| WFD4["<b>Root & Leaf Orbit Filter</b><br/>(StagingBuf Emit)"]
+
+    Root -->|"Preplaced (P ≥ 1)"| Prop["<b>Iterative Unit Propagation</b><br/>(Naked & Hidden Singles)"]
+    Prop -->|"Tepi 5-Baris/Kolom Bersih<br/>(N ≥ 8, rem ≥ N-2)"| LU5c["<b>4-Sided 5-Row Unrolling</b><br/>(Transpose & Flip)"]
+    Prop -->|"Sisa Umum"| MRV
+
+    Root -->|"Holes (Dense / N ≤ 6),<br/>Preplaced (P=0, N ≤ 6)"| MRV["<b>32-Bit MRV + Forward Checking</b><br/>(Unit Prop, Count-2 Col, 1–4 Row Unroll)"]
+    MRV -->|"Holes (Papan Simetris)"| Ref["<b>Reflection Symmetry Breaking</b><br/>(Pemangkasan 2×)"]
+
+    Root -->|"Walled (Baris/Kolom Utuh)"| Axis["<b>Axis-Segmented Backtracking</b><br/>(Ray Reset, 1-Step Lookahead & 2-Row Unroll)"]
+    Root -->|"Walled (Terfragmentasi)"| Graph["<b>Union-Find + 2-Phase BnB MIS</b><br/>(Greedy (1,2)-Swap, Clique-Cover UB, Simplicial & Isolated-Edge Folding)"]
